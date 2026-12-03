@@ -2,7 +2,10 @@ __pycache__/
 *.pyc
 scripts/*.log
 scripts/_*.py
-data/sources/
+data/sources/*
+# Ediciones fijas: se guardan para no depender de dataverse.nl (muro anti-bot)
+!data/sources/mpd2023web.xlsx
+!data/sources/pwt1100.xlsx
 *.bak
 .DS_Store
 Thumbs.db
