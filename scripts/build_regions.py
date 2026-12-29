@@ -4,7 +4,9 @@ Mapa ISO3 -> region e ingreso (para colorear burbujas del scatter tipo Gapminder
 Fuente: endpoint de paises del Banco Mundial. Traduce regiones/ingreso al espanol.
 Salida: data/regions.json -> {"BOL":{"name":"Bolivia","region":"América Latina y el Caribe","income":"Ingreso mediano bajo"}, ...}
 """
-import json, os, urllib.request
+import json, os
+
+from descarga import leer_json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "data"))
@@ -26,10 +28,7 @@ INCOME_ES = {
     "Low income": "Ingreso bajo",
 }
 
-def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "populi-nmd/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+fetch = leer_json   # con reintentos: antes un solo error cortaba la corrida
 
 def main():
     # nombres de países en español (API del Banco Mundial en /es/)

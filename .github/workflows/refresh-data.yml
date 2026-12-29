@@ -6,14 +6,39 @@ name: Refrescar datos (Banco Mundial · Maddison · PWT)
 # anti-bot que hizo fallar la corrida del 1-oct-2026).
 on:
   schedule:
-    - cron: "23 6 1,15 * *"   # días 1 y 15, 06:23 UTC (fuera de la hora en punto)
+    # Días 1 y 15, 06:23 UTC (fuera de la hora en punto). El 2 y el 16 son una segunda
+    # oportunidad: solo corren si la del día anterior falló.
+    - cron: "23 6 1,2,15,16 * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  turno:
+    runs-on: ubuntu-latest
+    outputs:
+      correr: ${{ steps.v.outputs.correr }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          correr=si
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            ultima=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$GITHUB_WORKFLOW" --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty' || true)
+            if [ -n "$ultima" ]; then
+              dias=$(( ( $(date +%s) - $(date -d "$ultima" +%s) ) / 86400 ))
+              [ "$dias" -lt 5 ] && correr=no
+              echo "última corrida buena: hace ${dias} días"
+            fi
+          fi
+          echo "correr=$correr" >> "$GITHUB_OUTPUT"
+
   refresh:
+    needs: turno
+    if: needs.turno.outputs.correr == 'si'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -62,7 +87,16 @@ jobs:
           python scripts/build_efw.py
           python scripts/build_owid.py
 
-      - name: Verificar que el catálogo no encogió
+      # curate_catalog.py arma el catálogo de cero: la regla de colores del mapa y las 21
+      # definiciones escritas a mano se vuelven a poner al final. Del 27-ago al 29-dic-2026
+      # estos dos pasos faltaron: casi todo el mapa se pintó en la gama roja y esas 21
+      # fichas quedaron sin explicación.
+      - name: Colores y definiciones del catálogo
+        run: |
+          python scripts/curate_scale.py --write
+          python scripts/fill_missing_defs.py
+
+      - name: Verificar que el catálogo no encogió ni perdió campos
         run: |
           python - <<'EOF'
           import json, subprocess, sys
@@ -75,6 +109,14 @@ jobs:
           print(f"catálogo: {na} -> {nb} indicadores, {ca} -> {cb} categorías")
           if nb < na or cb < ca:
               sys.exit(f"ERROR: el catálogo ENCOGIÓ. No se publica.")
+          for campo in ("scale", "direction", "family", "def", "org", "unit"):
+              falta = [i["id"] for i in nuevo["indicators"] if not i.get(campo)]
+              if falta:
+                  sys.exit(f"ERROR: {len(falta)} indicadores sin «{campo}»: {falta[:8]}. No se publica.")
+          print("todos con color, definición, fuente y unidad")
+          cero = [i["id"] for i in nuevo["indicators"] if not i.get("coverage_pct")]
+          if cero:
+              print(f"::warning::Sin cobertura medida: {cero}")
           EOF
 
       - name: Commit si hay cambios

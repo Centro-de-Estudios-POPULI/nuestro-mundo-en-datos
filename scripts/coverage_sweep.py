@@ -11,6 +11,8 @@ Solo stdlib. Paraleliza con hilos y reintenta ante errores transitorios.
 import json, os, sys, time, urllib.request, urllib.error, statistics
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from descarga import leer_json
+
 API = "https://api.worldbank.org/v2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "data"))
@@ -34,7 +36,7 @@ def real_countries():
     out = {}
     page = 1
     while True:
-        d = fetch(f"{API}/country?format=json&per_page=300&page={page}")
+        d = leer_json(f"{API}/country?format=json&per_page=300&page={page}")
         meta, rows = d[0], d[1]
         for c in rows:
             if c.get("region", {}).get("value") != "Aggregates":
@@ -50,7 +52,7 @@ def real_countries():
 
 def all_indicators(source=2):
     """Catalogo de indicadores de una fuente (2=WDI, 3=WGI gobernanza, ...)."""
-    d = fetch(f"{API}/indicator?format=json&source={source}&per_page=2000")
+    d = leer_json(f"{API}/indicator?format=json&source={source}&per_page=2000")
     meta, rows = d[0], d[1]
     inds = []
     for r in rows:
@@ -123,6 +125,15 @@ def main():
                 print(f"  {done}/{len(inds)}  ({time.time()-t0:.0f}s)", flush=True)
 
     cov_path = os.path.join(DATA, "coverage.json")
+    # Una consulta sin respuesta no es «0 % de cobertura»: se conserva la última medición
+    # (el 3-dic-2026 dos esperas agotadas se publicaron como cobertura 0).
+    fallidos = [r["id"] for r in results if r.get("error")]
+    if fallidos and os.path.exists(cov_path):
+        antes = {r["id"]: r for r in json.load(open(cov_path, encoding="utf-8"))["indicators"]
+                 if not r.get("error")}
+        results = [antes.get(r["id"], r) if r.get("error") else r for r in results]
+        print(f"  sin respuesta: {len(fallidos)} ({', '.join(fallidos[:8])}); "
+              f"se conserva la medición anterior de {sum(i in antes for i in fallidos)}", flush=True)
     if merge and os.path.exists(cov_path):
         prev = json.load(open(cov_path, encoding="utf-8"))["indicators"]
         by_id = {r["id"]: r for r in prev}

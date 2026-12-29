@@ -7,8 +7,10 @@ re-categorizados por significado real. Incluye WDI (fuente 2) + WGI gobernanza
 
 Salida: data/catalog.json  + reporte de verificacion (faltantes / baja cobertura).
 """
-import json, os, urllib.request
+import json, os
 from collections import OrderedDict
+
+from descarga import leer_json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "data"))
@@ -19,10 +21,7 @@ def fetch_defs(sources=(2, 3)):
     defs = {}
     for src in sources:
         try:
-            req = urllib.request.Request(
-                f"https://api.worldbank.org/v2/es/indicator?format=json&source={src}&per_page=3000",
-                headers={"User-Agent": "populi-nmd/1.0"})
-            d = json.load(urllib.request.urlopen(req, timeout=90))
+            d = leer_json(f"https://api.worldbank.org/v2/es/indicator?format=json&source={src}&per_page=3000", timeout=90)
             for r in d[1]:
                 defs[r["id"]] = {
                     "def": (r.get("sourceNote") or "").strip(),
