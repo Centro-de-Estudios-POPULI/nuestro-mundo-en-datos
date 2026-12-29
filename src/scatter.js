@@ -20,13 +20,7 @@
               xLog: false, yLog: false, off: new Set(), playing: null };
   let G = null;   // grupos SVG persistentes (para transiciones)
 
-  const fmt = v => {
-    if (v == null || isNaN(v)) return "s/d";
-    const a = Math.abs(v);
-    let s = a >= 1e9 ? (v/1e9).toFixed(1)+" mil M" : a >= 1e6 ? (v/1e6).toFixed(1)+" M"
-      : a >= 1000 ? d3.format(",.0f")(v) : a >= 1 ? d3.format(",.1f")(v) : d3.format(",.2f")(v);
-    return s.replace(/\B(?=(\d{3})+(?!\d))/g, " ").replace(".", ",");
-  };
+  const { fmt, fmtTick } = window.NMD;    // mismo formato que el mapa (miles con punto, decimal con coma)
   const load = id => cache[id] ? Promise.resolve(cache[id])
     : fetch(`data/indicators/${id}.json`).then(r => r.json()).then(j => (cache[id] = j));
 
@@ -157,15 +151,26 @@
 
     // dominios ADAPTADOS a los datos visibles del año (con margen) -> sin zonas vacías
     const pad = (e, f) => { const d = (e[1] - e[0]) || Math.abs(e[0]) || 1; return [e[0] - d * f, e[1] + d * f]; };
-    const mkScale = (ext, log, range) => log && ext[0] > 0
-      ? d3.scaleLog().domain(ext).range(range).nice()
-      : d3.scaleLinear().domain(pad(ext, 0.05)).range(range).nice();
-    const x = mkScale(d3.extent(rows, d => d.xv), S.xLog, [m.l, W - m.r]);
-    const y = mkScale(d3.extent(rows, d => d.yv), S.yLog, [H - m.b, m.t]);
+    const mkScale = (ext, log, range) => {
+      if (log && ext[0] > 0) return d3.scaleLog().domain(ext).range(range).nice();
+      const p = pad(ext, 0.05), s = d3.scaleLinear().domain(p).range(range).nice();
+      // un indicador sin negativos no los muestra: queda el margen, no la marca (antes, PIB de −50k)
+      return ext[0] >= 0 && p[0] < 0 ? s.domain([p[0], s.domain()[1]]) : s;
+    };
+    const eje = (gen, s, ext, n) => {
+      const f = s.tickFormat(n, "~s");      // en escala log deja en blanco las marcas menores
+      const marcas = s.ticks(n).filter(t => t >= 0 || ext[0] < 0);
+      const paso = s.base || marcas.length < 2 ? 0 : marcas[1] - marcas[0];
+      return gen(s).tickValues(marcas).tickFormat(t => f(t) === "" ? ""
+        : Math.abs(t) < 1e-9 ? "0" : fmtTick(t, "", paso || Math.abs(t)).replace("-", "−"));
+    };
+    const xExt = d3.extent(rows, d => d.xv), yExt = d3.extent(rows, d => d.yv);
+    const x = mkScale(xExt, S.xLog, [m.l, W - m.r]);
+    const y = mkScale(yExt, S.yLog, [H - m.b, m.t]);
     const r = d3.scaleSqrt().domain([0, S.popExt[1]]).range([2, Math.min(40, W / 22)]);
 
-    G.ax.attr("transform", `translate(0,${H - m.b})`).transition().duration(450).call(d3.axisBottom(x).ticks(W / 110, "~s"));
-    G.ay.attr("transform", `translate(${m.l},0)`).transition().duration(450).call(d3.axisLeft(y).ticks(H / 60, "~s"));
+    G.ax.attr("transform", `translate(0,${H - m.b})`).transition().duration(450).call(eje(d3.axisBottom, x, xExt, W / 110));
+    G.ay.attr("transform", `translate(${m.l},0)`).transition().duration(450).call(eje(d3.axisLeft, y, yExt, H / 60));
     G.lx.attr("x", (W + m.l) / 2).attr("y", H - 8).text(`${xMeta.name} (${xMeta.unit})`);
     G.ly.attr("x", -(H - m.b) / 2).attr("y", 16).text(`${yMeta.name} (${yMeta.unit})`);
 

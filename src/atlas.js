@@ -8,16 +8,19 @@
   const tip = d3.select("#tip");
   // ---- formato de números (español) ----
   // compacto para la leyenda (termómetro): 150k · 100M · 1,4 mil M · 12,3 B
-  function fmtTick(v, suf) {
+  // `paso`: distancia entre marcas de un eje; da los decimales justos para no repetir rótulos
+  function fmtTick(v, suf, paso) {
     if (v == null || isNaN(v)) return "";
-    let u = "";
+    let u = "", div = 1;
     const a = Math.abs(v);
-    if (a >= 1e12) { v /= 1e12; u = " B"; }
-    else if (a >= 1e9) { v /= 1e9; u = " mil M"; }
-    else if (a >= 1e6) { v /= 1e6; u = "M"; }
-    else if (a >= 1e3) { v /= 1e3; u = "k"; }
+    if (a >= 1e12) { div = 1e12; u = " B"; }
+    else if (a >= 1e9) { div = 1e9; u = " mil M"; }
+    else if (a >= 1e6) { div = 1e6; u = "M"; }
+    else if (a >= 1e3) { div = 1e3; u = "k"; }
+    v /= div;
     const sa = Math.abs(v);
-    const d = u ? 1 : (sa >= 100 ? 0 : sa >= 1 ? 1 : 2);
+    const d = paso ? Math.min(6, Math.max(0, d3.precisionFixed(paso / div)))
+      : u ? 1 : (sa >= 100 ? 0 : sa >= 1 ? 1 : 2);
     let s = v.toFixed(d);
     if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "");
     return s.replace(".", ",") + u + (suf || "");
@@ -31,6 +34,7 @@
     const dd = a >= 100 ? 0 : a >= 1 ? 1 : 2;
     return d3.format(`,.${dd}f`)(v).replace(/,/g, "·").replace(".", ",").replace(/·/g, ".");
   }
+  window.NMD = { fmt, fmtTick };   // las correlaciones usan el mismo formato
 
   const state = {
     catalog: null, crosswalk: null, countries: null, sphere: null, drawn: null,
